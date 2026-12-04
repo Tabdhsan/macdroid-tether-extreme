@@ -133,7 +133,20 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 
 **Back to normal:** **MacDroid Toggle** in Raycast (or just unplug; it turns itself off after 15 seconds), turn the phone's Wi-Fi back on, and on an iPhone tap **Stop** in sing-box MT so the phone's own VPN slot (Tailscale) is free again.
 
-**Raycast:** `~/repos/custom-raycast/scripts` has **MacDroid Toggle** and an inline **MacDroid Status** line that refreshes every 30 seconds. Both call the installed copy.
+### Raycast
+
+[`raycast/`](raycast/) has two [Script Commands](https://github.com/raycast/script-commands):
+
+- **MacDroid Toggle** turns it on or off and shows the result.
+- **MacDroid Status** is an inline line in Raycast's root search (`📱 MacDroid ON · 140ms · exit …` or `⚪ OFF`) that refreshes every 30 seconds.
+
+To add them, once:
+
+1. Run `sudo ./macdroid.sh install` first. Both commands call the installed copy, so they need no password.
+2. In Raycast, open **Settings → Extensions**, click **+**, choose **Add Script Directory**, and pick this repo's `raycast/` folder.
+3. Optional: give **MacDroid Toggle** a hotkey or alias in the same Extensions list.
+
+If a command says `MacDroid not installed`, run `sudo ./macdroid.sh install` again.
 
 ### Checking it's really working
 
@@ -189,6 +202,7 @@ Logs: `/tmp/macdroid.log` for events, and `/tmp/macdroid.out` for the launchd jo
 | `macdroid/phone.json` | Android sing-box config: SOCKS server on phone localhost, DoH resolver |
 | `macdroid/iphone.json` | The same, for the sing-box MT app on an iPhone (imported by hand) |
 | `macdroid/dnshold.c` | Holds the DNS + primary-service registration for as long as it runs |
+| `raycast/` | Raycast Script Commands: MacDroid Toggle and MacDroid Status |
 | `how-it-works.html` | Visual explainer |
 
 ## History
