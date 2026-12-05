@@ -114,8 +114,15 @@ die()  { echo "✗ $*" >&2; exit 1; }
 android_on() { [ "$(adb get-state 2>/dev/null)" = device ]; }
 # a trusted iPhone on USB (idevice_id -l lists USB devices only)
 iphone_on()  { [ -x "$IDEVID_BIN" ] && [ -n "$(as_user "$IDEVID_BIN" -l 2>/dev/null | head -n 1)" ]; }
-# which phone to use: android | iphone | (empty). Android wins if both are plugged in.
-detect_kind() { if android_on; then echo android; elif iphone_on; then echo iphone; fi; }
+# does the Android phone itself have a network (cell or Wi-Fi)?
+android_net() { adb shell dumpsys connectivity 2>/dev/null | grep -q 'Active default network: [0-9]'; }
+# which phone to use: android | iphone | (empty). Android wins if both are plugged in,
+# unless it has no network of its own (e.g. its SIM moved to the iPhone).
+detect_kind() {
+  if android_on; then
+    if iphone_on && ! android_net; then echo iphone; else echo android; fi
+  elif iphone_on; then echo iphone; fi
+}
 # while up, stick to the kind we started with
 kind() { cat "$STATE/kind" 2>/dev/null || detect_kind; }
 phone_on() {
@@ -309,6 +316,7 @@ cmd_up() {
   [ -d "$STATE" ] && pgrep -f "$SB_MAC run" >/dev/null && die "already running (or run: sudo ./macdroid.sh down)"
   local k; k=$(detect_kind)
   [ -n "$k" ] || die "no phone — Android: plug in + USB debugging; iPhone: plug in + Trust"
+  [ "$k" = android ] && ! android_net && die "the Android phone has no network of its own (no signal / mobile data off / no SIM?)"
   [ "$k" = iphone ] && [ ! -x "$IPROXY_BIN" ] && die "iPhone needs iproxy:  brew install libimobiledevice"
   ifconfig "$TUN_DEV" >/dev/null 2>&1 && die "$TUN_DEV already exists — something else owns it (try: sudo ./macdroid.sh down)"
 
