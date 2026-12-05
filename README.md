@@ -126,6 +126,7 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 | `./macdroid.sh check` | no | Full diagnosis: exit IP matches the phone's, DNS, real UDP, primary connection, Tailscale online, MagicDNS |
 | `sudo ./macdroid.sh up` | yes | Foreground mode for debugging. That window is the switch, and Ctrl+C turns it off. |
 | `sudo ./macdroid.sh down` | yes | Force teardown from any terminal |
+| `./macdroid.sh share [on\|off\|status]` | no | The other direction: give a plugged-in Android phone the Mac's internet (see below). No argument toggles. |
 
 ### Everyday routine
 
@@ -133,16 +134,28 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 
 **Back to normal:** **MacDroid Toggle** in Raycast (or just unplug; it turns itself off after 15 seconds), turn the phone's Wi-Fi back on, and on an iPhone tap **Stop** in sing-box MT so the phone's own VPN slot (Tailscale) is free again.
 
+### Sharing the Mac's internet with an Android phone
+
+If an Android phone has no network of its own (say its SIM is in the iPhone that MacDroid is using), `./macdroid.sh share` gives it the Mac's internet over the same USB cable. It uses [gnirehtet](https://github.com/Genymobile/gnirehtet): a relay runs on the Mac, and a small VPN app on the phone sends all its traffic to it over adb.
+
+- Once: `brew install gnirehtet`. The first `share` installs the phone app over adb; tap **OK** on the phone's VPN prompt.
+- No root, and nothing on the Mac's network changes. The phone's traffic leaves the Mac like any app's, so with MacDroid on it rides the iPhone's data, and both share its speed and data plan.
+- Keep the phone's Wi-Fi off. Ping fails on the phone (ICMP isn't carried), but apps work.
+- `share off` cuts only the phone's connection; the Mac is unaffected. Run it before unplugging, or the phone's VPN may linger and block its own network until you tap Disconnect on it.
+- Play Store installs may sit at "Pending": Android sees a VPN with no network under it, and the Play Store installer seems to wait for a real one. Browsing and apps work. To install an app anyway, download its APK on the Mac and `adb install` it.
+- Android runs one VPN at a time, so a VPN app on the phone (Tailscale, etc.) replaces the share and cuts the phone off.
+
 ### Raycast
 
-[`raycast/`](raycast/) has two [Script Commands](https://github.com/raycast/script-commands):
+[`raycast/`](raycast/) has three [Script Commands](https://github.com/raycast/script-commands):
 
 - **MacDroid Toggle** turns it on or off and shows the result.
 - **MacDroid Status** is an inline line in Raycast's root search (`📱 MacDroid ON · 140ms · exit …` or `⚪ OFF`) that refreshes every 30 seconds.
+- **MacDroid Share to Android** turns `share` on or off.
 
 To add them, once:
 
-1. Run `sudo ./macdroid.sh install` first. Both commands call the installed copy, so they need no password.
+1. Run `sudo ./macdroid.sh install` first. The commands call the installed copy, so they need no password.
 2. In Raycast, open **Settings → Extensions**, click **+**, choose **Add Script Directory**, and pick this repo's `raycast/` folder.
 3. Optional: give **MacDroid Toggle** a hotkey or alias in the same Extensions list.
 

@@ -7,6 +7,8 @@
 #   ./macdroid.sh check          what's working right now, and why not (no sudo)
 #   sudo ./macdroid.sh up        foreground mode for debugging (Ctrl+C = off)
 #   sudo ./macdroid.sh down      force teardown from any terminal
+#   ./macdroid.sh share [on|off|status]   give a plugged-in Android phone the
+#                                Mac's internet over USB (gnirehtet; no sudo)
 #
 # How it works (more in README.md and how-it-works.html):
 #
@@ -88,6 +90,9 @@ ADB_BIN="${MACDROID_ADB:-$(command -v adb 2>/dev/null || echo /opt/homebrew/bin/
 IPROXY_BIN="${MACDROID_IPROXY:-$(command -v iproxy 2>/dev/null || echo /opt/homebrew/bin/iproxy)}"
 IDEVID_BIN="${MACDROID_IDEVICE_ID:-$(command -v idevice_id 2>/dev/null || echo /opt/homebrew/bin/idevice_id)}"
 IPHONE_HINT="open sing-box MT on the iPhone and tap Start (MacDroid profile)"
+GNIREHTET_BIN="${MACDROID_GNIREHTET:-$(command -v gnirehtet 2>/dev/null || echo /opt/homebrew/bin/gnirehtet)}"
+SHARE_PID=/tmp/macdroid-share.pid   # user-owned, unlike $STATE (root's)
+SHARE_LOG=/tmp/macdroid-share.log
 TS_BIN="$(command -v tailscale 2>/dev/null)"
 for _t in /usr/local/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
   [ -z "$TS_BIN" ] && [ -x "$_t" ] && TS_BIN=$_t
@@ -651,6 +656,60 @@ cmd_check() {
   echo "  note: ping/ICMP isn't carried — use curl/this check, not ping"
 }
 
+# ----------------------------------------------------------------- share ----
+# Reverse direction: an Android phone with no network of its own (e.g. its SIM
+# moved to the iPhone) gets the Mac's internet over USB — whatever the Mac is on,
+# MacDroid included. gnirehtet: a relay on the Mac + a VPN app on the phone that
+# the relay installs over adb. First time only, tap OK on the phone's VPN prompt.
+# Runs as the user; touches nothing on the Mac's network.
+
+share_running() { pid_alive "$(cat "$SHARE_PID" 2>/dev/null)"; }
+android_reaches_net() { adb shell toybox nc -z -w3 1.1.1.1 443 >/dev/null 2>&1; }
+
+cmd_share_on() {
+  [ "$(id -u)" = 0 ] && die "run share without sudo"
+  [ -x "$GNIREHTET_BIN" ] || die "needs gnirehtet:  brew install gnirehtet"
+  android_on || die "no Android phone on adb (plug in + USB debugging)"
+  if share_running; then echo "🔁 already sharing the Mac's internet with the Android phone"; return 0; fi
+  : > "$SHARE_LOG"
+  # own session, so it outlives the calling shell (Raycast, Terminal)
+  /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$GNIREHTET_BIN" run >> "$SHARE_LOG" 2>&1 < /dev/null &
+  echo $! > "$SHARE_PID"
+  local i
+  for i in $(seq 1 30); do                       # up to ~30 s: install + VPN prompt
+    share_running || { echo "✗ gnirehtet exited — see $SHARE_LOG"; tail -n 3 "$SHARE_LOG"; return 1; }
+    android_reaches_net && { echo "✓ Android phone is online through the Mac"; return 0; }
+    sleep 1
+  done
+  echo "⏳ relay running, phone not online yet — tap OK on the phone's VPN prompt (log: $SHARE_LOG)"
+}
+
+cmd_share_off() {
+  share_running || android_on || { rm -f "$SHARE_PID"; echo "⚪ not sharing"; return 0; }
+  android_on && "$GNIREHTET_BIN" stop >/dev/null 2>&1   # closes the VPN on the phone
+  local pid; pid=$(cat "$SHARE_PID" 2>/dev/null)
+  if pid_alive "$pid"; then
+    kill "$pid" 2>/dev/null
+    local i; for i in 1 2 3 4 5 6 7 8 9 10; do pid_alive "$pid" || break; sleep 0.2; done
+  fi
+  rm -f "$SHARE_PID"
+  echo "⚪ stopped sharing — the Android phone is back to its own network"
+}
+
+cmd_share() {
+  case "${1:-toggle}" in
+    on|start)  cmd_share_on ;;
+    off|stop)  cmd_share_off ;;
+    status)
+      if share_running; then
+        if android_on && android_reaches_net; then echo "🟢 sharing — Android phone online through the Mac"
+        else echo "🟡 relay running, but the Android phone isn't online (unplugged? VPN prompt?)"; fi
+      else echo "⚪ not sharing"; fi ;;
+    toggle)    if share_running; then cmd_share_off; else cmd_share_on; fi ;;
+    *) die "usage: ./macdroid.sh share [on|off|status]" ;;
+  esac
+}
+
 case "${1:-}" in
   setup)     cmd_setup ;;
   install)   cmd_install ;;
@@ -662,5 +721,6 @@ case "${1:-}" in
   up)        cmd_up ;;
   down|panic) cmd_down ;;
   check)     cmd_check ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  share)     cmd_share "${2:-}" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
