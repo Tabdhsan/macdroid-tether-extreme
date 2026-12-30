@@ -7,6 +7,8 @@
 #   ./macdroid.sh check          what's working right now, and why not (no sudo)
 #   sudo ./macdroid.sh up        foreground mode for debugging (Ctrl+C = off)
 #   sudo ./macdroid.sh down      force teardown from any terminal
+#   ./macdroid.sh saver [on|off|status]   battery saver: Low Power Mode while
+#                                MacDroid is on, put back when it's off (no sudo)
 #   ./macdroid.sh share [on|off|status]   give a plugged-in Android phone the
 #                                Mac's internet over USB (gnirehtet; no sudo)
 #
@@ -74,6 +76,9 @@ TS_PLACEHOLDER=feth225
 TS_PLACEHOLDER_IP=198.18.225.1   # benchmark range: never a real LAN, routes nowhere
 
 STATE=/tmp/macdroid
+# the power setting to put back. Not in /tmp: pmset changes survive a reboot, so
+# this has to as well. Root-owned; exists only while the saver has changed something.
+SAVER_SAVED=/var/db/macdroid-saver
 LOG=/tmp/macdroid.log
 
 # installed (launchd) mode — see cmd_install
@@ -136,6 +141,69 @@ phone_on() {
     iphone)  iphone_on ;;
     *)       return 1 ;;
   esac
+}
+
+# --------------------------------------------------------- battery saver ----
+# Opt-in. While MacDroid is on, the Mac's BATTERY power profile is set to Low
+# Power Mode; the previous value is restored afterwards. Only the battery
+# profile is touched, so macOS itself handles plugging in and unplugging.
+# The setting is a file in the user's home, so changing it needs no sudo. Root
+# reads it as the user and only ever compares it to "on".
+
+saver_wanted() {
+  [ "$(as_user /bin/sh -c 'head -n 1 "$HOME/.config/macdroid/battery-saver"' 2>/dev/null)" = on ]
+}
+# "<key> <value>" for the battery profile. The key is `powermode` (0 auto, 1 low,
+# 2 high) on some Macs and `lowpowermode` (0/1) on others. Empty: no such setting.
+battery_mode() {
+  pmset -g custom 2>/dev/null | awk '
+    /^[^ ].*:$/ { b = ($0 == "Battery Power:") }
+    b && ($1 == "powermode" || $1 == "lowpowermode") { print $1, $2; exit }'
+}
+saver_apply() {
+  [ -e "$SAVER_SAVED" ] && return 0
+  local cur; cur=$(battery_mode)
+  [ -n "$cur" ] || return 0
+  [ "${cur#* }" = 1 ] && return 0             # already low: nothing to change or undo
+  echo "$cur" > "$SAVER_SAVED" || return 1    # record first, so a crash can't lose it
+  pmset -b "${cur% *}" 1 >/dev/null 2>&1
+  if [ "$(battery_mode)" = "${cur% *} 1" ]; then
+    say "🔋 battery saver on — Low Power Mode while on battery"
+  else
+    rm -f "$SAVER_SAVED"; say "⚠ battery saver: couldn't turn on Low Power Mode"
+  fi
+}
+saver_restore() {
+  [ -e "$SAVER_SAVED" ] || return 0
+  local key val cur; read -r key val < "$SAVER_SAVED"
+  cur=$(battery_mode)
+  case "$key $val" in
+    "powermode "[02]|"lowpowermode 0")
+      # not low any more: the user changed it meanwhile, so their choice stands
+      if [ "$cur" = "$key 1" ]; then
+        pmset -b "$key" "$val" >/dev/null 2>&1
+        [ "$(battery_mode)" = "$key $val" ] ||
+          { say "⚠ battery saver: couldn't restore the power mode (will retry next time)"; return 1; }
+        say "🔋 battery saver off — previous power mode restored"
+      fi ;;
+  esac
+  rm -f "$SAVER_SAVED"
+}
+saver_sync() { if saver_wanted; then saver_apply; else saver_restore; fi; }
+on_battery()     { pmset -g batt 2>/dev/null | grep -q "'Battery Power'"; }
+docker_running() { pgrep -x com.docker.backend >/dev/null 2>&1; }
+
+cmd_saver() {
+  [ "$(id -u)" = 0 ] && die "run saver without sudo"
+  local dir="$HOME/.config/macdroid"
+  case "${1:-status}" in
+    on|off) mkdir -p "$dir" && echo "$1" > "$dir/battery-saver" || die "couldn't write $dir/battery-saver" ;;
+    status) ;;
+    *) die "usage: ./macdroid.sh saver [on|off|status]" ;;
+  esac
+  if ! saver_wanted; then echo "⚪ battery saver off"
+  elif [ -e "$SAVER_SAVED" ]; then echo "🔋 battery saver on — active now"
+  else echo "🔋 battery saver on — Low Power Mode whenever MacDroid is on"; fi
 }
 
 # ---------------------------------------------------------------- probes ----
@@ -290,6 +358,7 @@ placeholder_up() {
 
 cleanup() {
   trap - INT TERM HUP EXIT
+  saver_restore          # first: quick, and must happen even if the rest is cut short
   local pid
   for f in dnshold mac; do
     pid=$(cat "$STATE/$f.pid" 2>/dev/null)
@@ -331,6 +400,7 @@ cmd_up() {
   trap 'cleanup' EXIT
   echo "$k" > "$STATE/kind"
   log "─── up $(date '+%Y-%m-%d') ($k) ───"
+  saver_restore          # left over from a crash or power cut, if anything
 
   # 1) phone side
   [ "$k" = android ] && { push_phone || exit 1; }
@@ -366,6 +436,9 @@ cmd_up() {
   kill -0 "$(cat "$STATE/dnshold.pid")" 2>/dev/null || { echo "✗ dnshold failed:"; cat "$STATE/dnshold.log"; exit 1; }
   dscacheutil -flushcache; killall -HUP mDNSResponder 2>/dev/null
   say "✓ DNS → $TUN_DNS (answered by sing-box over DoH through the phone)${suffix:+; tailnet names → 100.100.100.100}"
+  saver_sync
+  saver_wanted && on_battery && docker_running &&
+    say "  ℹ Docker is running — quitting it saves battery (docker desktop stop)"
   : > "$STATE/ready"       # usable now; `start` returns on this (the self-test below takes ~10s more)
 
   # 4) verify
@@ -392,6 +465,7 @@ cmd_up() {
   local tick=0 last="" now phone_pid gone_at=0 reason=""
   while kill -0 "$(cat "$STATE/mac.pid")" 2>/dev/null && kill -0 "$(cat "$STATE/dnshold.pid")" 2>/dev/null; do
     sleep 1; tick=$((tick+1))
+    [ $((tick % 5)) = 0 ] && saver_sync     # so the switch works while MacDroid is on
     phone_pid=$(cat "$STATE/phone.pid" 2>/dev/null)
     if ! pid_alive "$phone_pid" || { [ "$k" = iphone ] && ! iphone_on; }; then
       if phone_on; then
@@ -576,6 +650,7 @@ EOF
 cmd_uninstall() {
   [ "$(id -u)" = 0 ] || die "run:  sudo ./macdroid.sh uninstall"
   launchctl kill TERM "system/$LABEL" >/dev/null 2>&1; sleep 2
+  saver_restore
   launchctl bootout "system/$LABEL" >/dev/null 2>&1
   rm -f "$PLIST" "$SUDOERS"; rm -rf "$INSTALL_DIR"
   echo "✓ uninstalled (launchd job, sudoers rule and $INSTALL_DIR removed)"
@@ -595,6 +670,22 @@ status_line() {
   else
     echo "⚪ MacDroid OFF"
   fi
+}
+
+# the same, as key=value lines for the menu bar app
+cmd_info() {
+  local state=off t=""
+  if tun_up; then
+    state=on; t=$(p_transport)
+    if [ -n "$t" ]; then echo "exit_ip=${t%% *}"; echo "latency_ms=${t##* }"
+    elif [ -f "$STATE/ready" ]; then echo "problem=$(why_down)"
+    else state=starting; fi
+  elif job_running; then state=starting; fi
+  [ "$state" = off ] || echo "phone=$(kind)"
+  echo "docker=$(docker_running && echo yes || echo no)"
+  echo "saver=$(saver_wanted && echo on || echo off)"
+  echo "saver_active=$([ -e "$SAVER_SAVED" ] && echo yes || echo no)"
+  echo "state=$state"
 }
 
 cmd_start() {
@@ -718,9 +809,11 @@ case "${1:-}" in
   stop|off)  cmd_stop ;;
   toggle)    cmd_toggle ;;
   status)    status_line ;;
+  info)      cmd_info ;;
+  saver)     cmd_saver "${2:-}" ;;
   up)        cmd_up ;;
   down|panic) cmd_down ;;
   check)     cmd_check ;;
   share)     cmd_share "${2:-}" ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

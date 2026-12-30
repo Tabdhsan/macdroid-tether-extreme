@@ -124,6 +124,7 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 | `./macdroid.sh start` / `stop` | no | Explicit on / off. `start` waits until it's verified. |
 | `./macdroid.sh status` | no | One line: `📱 MacDroid ON · 140ms · exit 172.56.x.x` or `⚪ OFF` |
 | `./macdroid.sh check` | no | Full diagnosis: exit IP matches the phone's, DNS, real UDP, primary connection, Tailscale online, MagicDNS |
+| `./macdroid.sh saver [on\|off\|status]` | no | Low Power Mode while MacDroid is on (see below). Off by default. |
 | `sudo ./macdroid.sh up` | yes | Foreground mode for debugging. That window is the switch, and Ctrl+C turns it off. |
 | `sudo ./macdroid.sh down` | yes | Force teardown from any terminal |
 | `./macdroid.sh share [on\|off\|status]` | no | The other direction: give a plugged-in Android phone the Mac's internet (see below). No argument toggles. |
@@ -133,6 +134,26 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 **Turn it on:** plug in the phone, turn the phone's Wi-Fi off, on an iPhone start the MacDroid profile in sing-box MT, then **MacDroid Toggle** in Raycast. The Mac's Wi-Fi can stay on.
 
 **Back to normal:** **MacDroid Toggle** in Raycast (or just unplug; it turns itself off after 15 seconds), turn the phone's Wi-Fi back on, and on an iPhone tap **Stop** in sing-box MT so the phone's own VPN slot (Tailscale) is free again.
+
+### Battery saver
+
+Off by default. `./macdroid.sh saver on` (or the switch in the menu bar app) turns on macOS Low Power Mode while MacDroid is on, and puts the previous power mode back when it turns off. It can be switched while MacDroid is running.
+
+- It only changes the Mac's **battery** power profile, so it has no effect while the Mac is charging.
+- If Low Power Mode was already on, or you change the power mode yourself in the meantime, your choice is kept.
+- If Docker is running on battery when MacDroid starts, the log says so and the menu bar app offers to quit it. It's never quit automatically.
+- The setting is stored in `~/.config/macdroid/battery-saver`.
+
+### Menu bar app
+
+[`app/`](app/) is a small menu bar app with an on/off switch, live status, the battery saver switch and a connection check. It needs macOS 14 or later.
+
+```sh
+sudo ./macdroid.sh install     # once, and again after updating the repo
+./app/build.sh --install       # builds it, copies it to /Applications and opens it
+```
+
+It runs the installed copy of `macdroid.sh`, so it needs no password. Quitting the app doesn't disconnect anything.
 
 ### Sharing the Mac's internet with an Android phone
 
@@ -177,13 +198,15 @@ The key line is `exit … = phone's exit`. It means the Mac's public IP is the p
 
 ## Crash safety
 
-Nothing outlives the processes that own it:
+Almost nothing outlives the processes that own it, and teardown covers the rest:
 
 - **Routes** belong to `utun225`. The kernel deletes them when sing-box exits.
 - **DNS** is a *temporary* macOS setting held by `dnshold`. macOS deletes it when `dnshold` exits, even on `kill -9`.
 - **The phone server** runs inside an `adb shell` session and dies with it. On iPhone, MacDroid only owns `iproxy`, which it stops; the sing-box MT app keeps running until you tap Stop, and on its own it only listens on the phone's localhost.
 - **Tailscale** settings are never touched.
-- **The `feth225` placeholder** is the one thing not owned by a process. Teardown removes it, and so does the next start if a crash left it behind. Left over, it's harmless: one address and no routes.
+- **The `feth225` placeholder** isn't owned by a process. Teardown removes it, and so does the next start if a crash left it behind. Left over, it's harmless: one address and no routes.
+
+- **The power mode**, if the battery saver changed it, is a saved macOS setting. The previous value is kept in `/var/db/macdroid-saver` until it's restored, so after a crash or power cut the next `up` or `down` puts it back.
 
 A reboot is never needed to recover.
 
@@ -215,6 +238,7 @@ Logs: `/tmp/macdroid.log` for events, and `/tmp/macdroid.out` for the launchd jo
 | `macdroid/phone.json` | Android sing-box config: SOCKS server on phone localhost, DoH resolver |
 | `macdroid/iphone.json` | The same, for the sing-box MT app on an iPhone (imported by hand) |
 | `macdroid/dnshold.c` | Holds the DNS + primary-service registration for as long as it runs |
+| `app/` | Menu bar app (SwiftUI) and its build script |
 | `raycast/` | Raycast Script Commands: MacDroid Toggle and MacDroid Status |
 | `how-it-works.html` | Visual explainer |
 

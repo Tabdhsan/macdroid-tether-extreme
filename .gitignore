@@ -4,3 +4,6 @@ macdroid/dnshold
 
 # macOS
 .DS_Store
+
+# built menu bar app
+app/build/
