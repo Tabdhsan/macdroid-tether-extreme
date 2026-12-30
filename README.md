@@ -137,7 +137,7 @@ Re-run `sudo ./macdroid.sh install` after changing anything in this repo. `sudo 
 
 ### Battery saver
 
-Off by default. `./macdroid.sh saver on` (or the switch in the menu bar app) turns on macOS Low Power Mode while MacDroid is on, and puts the previous power mode back when it turns off. It can be switched while MacDroid is running.
+Off by default. `./macdroid.sh saver on` (or **Turn on when MacDroid connects** in the menu bar app) turns on macOS Low Power Mode while MacDroid is on, and puts the previous power mode back when it turns off. It can be switched while MacDroid is running.
 
 - It only changes the Mac's **battery** power profile, so it has no effect while the Mac is charging.
 - If Low Power Mode was already on, or you change the power mode yourself in the meantime, your choice is kept.
@@ -146,7 +146,7 @@ Off by default. `./macdroid.sh saver on` (or the switch in the menu bar app) tur
 
 ### Menu bar app
 
-[`app/`](app/) is a small menu bar app with an on/off switch, live status, the battery saver switch and a connection check. It needs macOS 14 or later.
+[`app/`](app/) is a small menu bar app with an on/off switch, live status, the battery saver setting and a connection check. It needs macOS 14 or later.
 
 ```sh
 sudo ./macdroid.sh install     # once, and again after updating the repo

@@ -45,6 +45,9 @@ final class Model: ObservableObject {
         center.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in self.panelOpen = false }
         }
+        center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+            Task { @MainActor in self.refresh() }
+        }
         // Closed, this only looks for the tunnel interface: no processes, no network.
         let timer = Timer(timeInterval: 5, repeats: true) { _ in
             Task { @MainActor in self.poll() }
@@ -93,11 +96,9 @@ final class Model: ObservableObject {
 
     var saverDetail: String {
         if !saverSupported { return "Run sudo ./macdroid.sh install again to add this." }
-        if saver, phase == .on || phase == .problem {
-            if saverActive { return onBattery ? "Low Power Mode is on until you disconnect." : "Starts when you unplug the charger." }
-            if lowPower { return "Low Power Mode was already on." }
-        }
-        return "Low Power Mode on battery while connected."
+        if lowPower { return saverActive ? "Goes back to normal when you disconnect." : "Set in System Settings, not by MacDroid." }
+        if saver, saverActive, !onBattery { return "Starts when you unplug the charger." }
+        return "Saves power while on battery."
     }
 
     // MARK: refresh

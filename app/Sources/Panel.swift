@@ -31,11 +31,16 @@ struct Panel: View {
         .font(.headline)
     }
 
+    // The title is what Low Power Mode is doing now; the checkbox is the preference.
     private var saver: some View {
-        row(icon: "battery.50percent", tint: model.saver ? .green : .secondary,
-            title: "Battery saver", detail: model.saverDetail) {
-            Toggle("Battery saver", isOn: Binding(get: { model.saver }, set: model.setSaver))
+        VStack(alignment: .leading, spacing: 8) {
+            row(icon: model.lowPower ? "battery.50percent" : "battery.100percent",
+                tint: model.lowPower ? .green : .secondary,
+                title: "Low Power Mode \(model.lowPower ? "on" : "off")", detail: model.saverDetail) { EmptyView() }
+            Toggle("Turn on when MacDroid connects", isOn: Binding(get: { model.saver }, set: model.setSaver))
+                .toggleStyle(.checkbox)
                 .disabled(!model.saverSupported || model.phase == .notInstalled)
+                .padding(.leading, 36)
         }
     }
 
