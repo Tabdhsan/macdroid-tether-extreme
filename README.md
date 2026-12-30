@@ -221,7 +221,9 @@ Logs: `/tmp/macdroid.log` for events, and `/tmp/macdroid.out` for the launchd jo
 | `adb devices` is empty, but the phone charges | USB debugging is off. On Samsung, **Auto Blocker** (Settings → Security and privacy) blocks it even when the toggle is on. Turn it off, replug, and choose **Transferring files**. |
 | `adb devices` says `unauthorized` | Unlock the phone, tap **Allow** on "Allow USB debugging?", and tick "Always allow". |
 | `📵 No phone` | As above, or on iPhone: unlock it and tap **Trust**. Check the cable too. |
-| `iPhone found but sing-box isn't answering` | Open sing-box MT and tap **Start** on the MacDroid profile. |
+| `sing-box isn't answering on the iPhone` | Open sing-box MT and tap **Start** on the MacDroid profile. |
+| `the iPhone has lost IPv4` | sing-box is fine, but the phone can only reach IPv6. Turn Airplane Mode on for 10 seconds, then off. If that isn't enough, also turn off Personal Hotspot and restart the profile in sing-box MT. |
+| `sing-box is running but the iPhone has no internet` | Check the phone's signal and mobile data, or toggle Airplane Mode. |
 | iPhone's Tailscale turned itself off | Expected: iOS allows one VPN-type app at a time. Stop sing-box MT to get it back. |
 | Exit IP is the phone's but slow | That's the phone's own signal and plan. The USB link moves over 2 Gbit/s and isn't the bottleneck. |
 | `up` warns the phone is on Wi-Fi | Turn the phone's Wi-Fi off, or you'll be using that Wi-Fi rather than mobile data. |

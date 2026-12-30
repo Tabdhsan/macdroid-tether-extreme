@@ -223,6 +223,25 @@ p_phone_ip() {
        https://1.1.1.1/cdn-cgi/trace 2>/dev/null | awk -F= '/^ip=/{print $2}'
 }
 
+# why p_phone_ip came back empty on an iPhone, and what to do about it. The app
+# can be running fine while the phone itself has lost IPv4 (seen 2026-12: every
+# IPv4 connect refused as "network unreachable", IPv6 OK).
+iphone_why() {
+  local err
+  if curl -s -o /dev/null --max-time "$PROBE_TMO" --socks5-hostname "127.0.0.1:$LOCAL_PORT" \
+       'https://[2606:4700:4700::1111]/cdn-cgi/trace' 2>/dev/null; then
+    echo "the iPhone has lost IPv4 (sing-box and IPv6 work) — turn Airplane Mode on for 10 seconds, then off, and try again"
+    return
+  fi
+  # a SOCKS error reply means the app is there and it's the phone that's offline
+  err=$(curl -4 -sS -o /dev/null --max-time "$PROBE_TMO" --socks5-hostname "127.0.0.1:$LOCAL_PORT" \
+       https://1.1.1.1/cdn-cgi/trace 2>&1)
+  case "$err" in
+    *"complete SOCKS5 connection"*) echo "sing-box is running but the iPhone has no internet — check its signal and mobile data, or toggle Airplane Mode" ;;
+    *) echo "sing-box isn't answering on the iPhone — $IPHONE_HINT" ;;
+  esac
+}
+
 # system resolver with a never-seen name, so no cache can fake a pass
 p_dns() {
   local name="u$(date +%s)p$$${1:-}.1.1.1.1.sslip.io"
@@ -406,7 +425,7 @@ cmd_up() {
   [ "$k" = android ] && { push_phone || exit 1; }
   start_phone_server
   if ! wait_phone_socks; then
-    if [ "$k" = iphone ]; then echo "✗ iPhone found but sing-box isn't answering — $IPHONE_HINT"
+    if [ "$k" = iphone ]; then echo "✗ $(iphone_why)"
     else echo "✗ phone server didn't answer. Its output:"; sed 's/^/    /' "$STATE/phone.log"; fi
     exit 1
   fi
@@ -512,7 +531,7 @@ why_down() {
   if [ "$(kind)" = iphone ]; then
     iphone_on || { echo "iPhone not connected (cable? Trust this computer?)"; return; }
     pid_alive "$(cat "$STATE/phone.pid" 2>/dev/null)" || { echo "iproxy not running"; return; }
-    [ -n "$(p_phone_ip)" ] || { echo "sing-box isn't answering on the iPhone — $IPHONE_HINT"; return; }
+    [ -n "$(p_phone_ip)" ] || { iphone_why; return; }
     echo "iPhone is fine but traffic through $TUN_DEV isn't — see $STATE/mac.log"; return
   fi
   phone_on || { echo "phone not on adb (cable? USB debugging?)"; return; }
@@ -733,9 +752,9 @@ cmd_check() {
   echo "  MacDroid on    : $running   (internet route via $(route_if 1.2.3.4); LAN via $(route_if 192.168.1.1))"
   echo "  resolver #1    : $(resolver1)"
   if [ "$(kind)" = iphone ] && iphone_on; then
-    local sv="not checked (MacDroid off)"
-    [ "$running" = yes ] && { [ -n "$(p_phone_ip)" ] && sv=answering || sv="NOT answering — $IPHONE_HINT"; }
-    echo "  phone          : iPhone on USB, sing-box $sv"
+    local sv="sing-box not checked (MacDroid off)"
+    [ "$running" = yes ] && { [ -n "$(p_phone_ip)" ] && sv="sing-box answering" || sv=$(iphone_why); }
+    echo "  phone          : iPhone on USB, $sv"
   elif phone_on; then
     echo "  phone          : on adb, uplink $(p_phone_uplink), server $([ -n "$(p_phone_ip)" ] && echo answering || echo 'not answering')"
   else
